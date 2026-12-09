@@ -1,0 +1,2160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>猫狗叠叠乐 - Cat & Dog Stacking Tower</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Matter.js 2D 物理引擎 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <!-- 引入 Google Fonts 圆润可爱字体 -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Fredoka', 'ZCOOL KuaiLe', cursive, sans-serif;
+            background: linear-gradient(180deg, #CBE8F8 0%, #E8F6FD 60%, #FFF7E8 100%);
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        /* 可爱按钮与卡片样式 */
+        .cute-card {
+            background: rgba(255, 253, 248, 0.92);
+            backdrop-filter: blur(8px);
+            border: 4px solid #7A5C43;
+            box-shadow: 0 8px 0 #7A5C43, 0 15px 25px rgba(122, 92, 67, 0.2);
+            border-radius: 28px;
+        }
+        .cute-btn {
+            background: linear-gradient(180deg, #FFB86C 0%, #FF944D 100%);
+            border: 3px solid #7A5C43;
+            box-shadow: 0 5px 0 #7A5C43;
+            color: #FFFDF8;
+            text-shadow: 1px 2px 0 #7A5C43;
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+            cursor: pointer;
+        }
+        .cute-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 #7A5C43;
+        }
+        .cute-btn-green {
+            background: linear-gradient(180deg, #8CE08A 0%, #5EC45C 100%);
+        }
+        .hud-badge {
+            background: rgba(255, 253, 248, 0.9);
+            border: 3px solid #7A5C43;
+            box-shadow: 0 4px 0 #7A5C43;
+            border-radius: 20px;
+            color: #5C4033;
+        }
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-6px); }
+        }
+        .animate-float {
+            animation: floatSlow 2.5s ease-in-out infinite;
+        }
+        /* 自定义可爱滚动条 */
+        .cute-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .cute-scroll::-webkit-scrollbar-track {
+            background: #FFF4E4;
+            border-radius: 10px;
+        }
+        .cute-scroll::-webkit-scrollbar-thumb {
+            background: #D9B38C;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- 主游戏画布 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 顶部状态栏 HUD -->
+    <div id="hud" class="fixed top-3 sm:top-4 left-0 right-0 px-3 sm:px-6 flex justify-between items-start pointer-events-none z-10">
+        <!-- 左侧：分数、最高分、猫爪币与下一只预告 -->
+        <div class="flex flex-wrap gap-2 sm:gap-2.5 items-center">
+            <div class="hud-badge px-3 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-1.5">
+                <span class="text-lg sm:text-xl">🐾</span>
+                <div>
+                    <div class="text-[10px] sm:text-xs text-[#9C7A63] font-bold leading-none">猫爪币</div>
+                    <div id="pawCoinDisplay" class="text-base sm:text-xl font-bold text-[#E67E22] leading-tight">30</div>
+                </div>
+            </div>
+
+            <div class="hud-badge px-3 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-1.5">
+                <span class="text-lg sm:text-xl">🏗️</span>
+                <div>
+                    <div class="text-[10px] sm:text-xs text-[#9C7A63] font-bold leading-none">当前层数</div>
+                    <div id="scoreDisplay" class="text-base sm:text-xl font-bold text-[#FF7B39] leading-tight">0</div>
+                </div>
+            </div>
+
+            <div class="hud-badge px-3 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-1.5">
+                <span class="text-lg sm:text-xl">👑</span>
+                <div>
+                    <div class="text-[10px] sm:text-xs text-[#9C7A63] font-bold leading-none">最高纪录</div>
+                    <div id="bestScoreDisplay" class="text-base sm:text-xl font-bold text-[#5EC45C] leading-tight">0</div>
+                </div>
+            </div>
+
+            <!-- 速度等级徽章（俄罗斯方块式渐进节奏） -->
+            <div class="hud-badge px-2.5 py-1.5 sm:px-3 sm:py-2 flex items-center gap-1.5">
+                <span class="text-base sm:text-lg">⚡</span>
+                <div>
+                    <div class="text-[10px] sm:text-xs text-[#9C7A63] font-bold leading-none">下落节奏</div>
+                    <div id="speedLevelDisplay" class="text-sm sm:text-base font-bold text-[#3B7DDD] leading-tight">Lv.1</div>
+                </div>
+            </div>
+
+            <!-- 下一只萌宠预告框 -->
+            <div id="nextPetBadge" class="hud-badge px-2.5 py-1 sm:px-3 sm:py-1.5 flex items-center gap-2">
+                <div>
+                    <div class="text-[10px] sm:text-xs text-[#9C7A63] font-bold leading-none">下一只</div>
+                    <div id="nextPetName" class="text-xs sm:text-sm font-bold text-[#5C4033] leading-tight mt-0.5">大橘猫</div>
+                </div>
+                <canvas id="nextPetCanvas" width="56" height="40" class="w-12 h-9 sm:w-14 sm:h-10 rounded-lg bg-[#FFF6E5]/80"></canvas>
+            </div>
+        </div>
+
+        <!-- 右侧控制按钮（排行榜 + 静音开关） -->
+        <div class="pointer-events-auto flex gap-2">
+            <button id="hudRankBtn" class="hud-badge px-3 py-2 sm:px-3.5 sm:py-2.5 flex items-center gap-1.5 active:translate-y-1 transition-transform" title="查看排行榜">
+                <span class="text-lg sm:text-xl">🏆</span>
+                <span class="hidden sm:inline text-sm font-bold text-[#5C4033]">排行榜</span>
+            </button>
+            <button id="muteBtn" class="hud-badge p-2 sm:p-2.5 flex items-center justify-center active:translate-y-1 transition-transform" title="切换音效">
+                <span id="muteIcon" class="text-lg sm:text-xl">🔊</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 底部操作提示 -->
+    <div id="hintBar" class="fixed bottom-20 left-1/2 -translate-x-1/2 pointer-events-none z-10 transition-opacity duration-500">
+        <div class="bg-[#7A5C43]/85 text-[#FFFDF8] px-4 py-1.5 rounded-full text-xs sm:text-sm tracking-wide shadow-md backdrop-blur-sm whitespace-nowrap">
+            ✨ 点击/空格放下萌宠 · 按住 ⬇️ 或长按屏幕可加速落位 ✨
+        </div>
+    </div>
+
+    <!-- 底部主动软降（Soft Drop）快捷按钮 -->
+    <div id="softDropControls" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-10">
+        <button id="softDropBtn" type="button" class="cute-btn px-6 py-2.5 rounded-full text-sm sm:text-base font-bold flex items-center gap-2 shadow-lg select-none">
+            <span>⬇️</span>
+            <span>按住加速下落</span>
+        </button>
+    </div>
+
+    <!-- 开始游戏遮罩层 -->
+    <div id="startModal" class="fixed inset-0 bg-[#5C4033]/35 backdrop-blur-xs flex items-center justify-center p-4 z-20">
+        <div class="cute-card max-w-sm w-full p-6 sm:p-7 text-center animate-float">
+            <div class="text-5xl sm:text-6xl mb-2 flex justify-center gap-2">
+                <span>🐱</span><span>🐶</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-bold text-[#5C4033] mb-1.5 tracking-wide">猫狗叠叠乐</h1>
+            <p class="text-[#8C6D59] text-xs sm:text-sm mb-4 leading-relaxed">
+                超长腊肠、胖橘、圆球奶牛猫随机降落！<br>合理搭配长短比例，搭建通往云端的萌宠高塔！
+            </p>
+
+            <!-- 当前用户账号信息卡片（自动读取用户账号名称，不可修改） -->
+            <div class="bg-[#FFF4E4] border-2 border-[#E6C9A8] rounded-2xl p-3 mb-4 flex items-center justify-between">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-xl shrink-0">🪪</span>
+                    <div class="text-left min-w-0">
+                        <div class="text-[10px] text-[#9C7A63] font-bold">当前参赛账号</div>
+                        <div id="accountNameDisplay" class="text-[#5C4033] font-bold text-sm sm:text-base truncate">加载中...</div>
+                    </div>
+                </div>
+                <div class="bg-white border border-[#E6C9A8] px-2.5 py-1 rounded-xl flex items-center gap-1 shrink-0">
+                    <span class="text-sm">🐾</span>
+                    <span id="startPawCoinDisplay" class="text-sm font-bold text-[#E67E22]">30</span>
+                </div>
+            </div>
+
+            <!-- 规则简述条 -->
+            <div class="text-[11px] text-[#8C6D59] bg-[#FFFDF8] border border-[#EAD5BE] rounded-xl py-1.5 px-3 mb-4">
+                规则：每层 <b class="text-[#E67E22]">+2🐾</b> · 每5层加赠 <b class="text-[#E67E22]">+5🐾</b> · 失误可消耗猫爪复活
+            </div>
+
+            <div class="flex flex-col gap-3">
+                <button id="startBtn" class="cute-btn cute-btn-green w-full py-3 rounded-2xl text-xl sm:text-2xl font-bold tracking-wider">
+                    开始叠叠乐！
+                </button>
+                <button id="startRankBtn" class="cute-btn w-full py-2.5 rounded-2xl text-base sm:text-lg font-bold tracking-wider">
+                    🏆 萌宠高手排行榜
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 复活确认选择弹窗（塔身倾倒时优先弹出，由玩家决定是否消耗猫爪复活） -->
+    <div id="reviveModal" class="hidden fixed inset-0 bg-[#5C4033]/55 backdrop-blur-xs flex items-center justify-center p-4 z-30">
+        <div class="cute-card max-w-sm w-full p-6 sm:p-7 text-center relative overflow-hidden">
+            <div class="text-5xl sm:text-6xl mb-2 animate-bounce">💫</div>
+            <h2 class="text-2xl sm:text-3xl font-bold text-[#5C4033] mb-1">萌宠塔失去平衡啦！</h2>
+            <p class="text-xs sm:text-sm text-[#8C6D59] mb-4">
+                当前已堆叠 <b id="reviveCurrentScore" class="text-[#FF7B39]">0 层</b>，是否消耗猫爪币稳住塔身继续挑战？
+            </p>
+
+            <!-- 猫爪余额与本次复活消耗卡片 -->
+            <div class="bg-[#FFF4E4] border-2 border-[#E6C9A8] rounded-2xl p-3.5 mb-5 flex items-center justify-around">
+                <div>
+                    <div class="text-[11px] text-[#9C7A63] font-bold">我的猫爪币</div>
+                    <div class="text-lg sm:text-xl font-bold text-[#E67E22] flex items-center justify-center gap-1 mt-0.5">
+                        <span>🐾</span>
+                        <span id="reviveWalletDisplay">30</span>
+                    </div>
+                </div>
+                <div class="h-8 w-0.5 bg-[#E6C9A8]"></div>
+                <div>
+                    <div class="text-[11px] text-[#9C7A63] font-bold">第 <span id="reviveCountNum">1</span> 次复活消耗</div>
+                    <div class="text-lg sm:text-xl font-bold text-[#E74C3C] flex items-center justify-center gap-1 mt-0.5">
+                        <span>🐾</span>
+                        <span id="reviveCostDisplay">15</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-2.5">
+                <button id="confirmReviveBtn" class="cute-btn cute-btn-green w-full py-3 rounded-2xl text-lg sm:text-xl font-bold tracking-wider flex items-center justify-center gap-2">
+                    <span>🐾 消耗 <span id="reviveBtnCost">15</span> 猫爪原地复活</span>
+                </button>
+                <p id="reviveInsufficientTip" class="hidden text-xs text-[#E74C3C] font-bold">
+                    猫爪币不足啦，先去结算领取本局奖励吧~
+                </p>
+                <button id="skipReviveBtn" class="w-full py-2.5 rounded-2xl text-sm sm:text-base font-bold text-[#8C6D59] bg-[#F5E8D7] hover:bg-[#EAD8C0] border-2 border-[#D4B899] transition-colors">
+                    放弃复活，直接结算成绩
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 游戏结束单局结算弹窗 -->
+    <div id="gameOverModal" class="hidden fixed inset-0 bg-[#5C4033]/45 backdrop-blur-xs flex items-center justify-center p-4 z-30">
+        <div class="cute-card max-w-sm w-full p-6 sm:p-7 text-center relative overflow-hidden">
+            <!-- 破纪录高光徽章 -->
+            <div id="newRecordBanner" class="hidden mb-2 inline-flex items-center gap-1.5 bg-gradient-to-r from-[#FF6B6B] to-[#FF9F43] text-white px-4 py-1 rounded-full text-xs sm:text-sm font-bold shadow-sm animate-bounce">
+                🎉 刷新个人最高纪录！额外奖励 +10🐾！
+            </div>
+
+            <div id="overEmoji" class="text-5xl sm:text-6xl mb-1">😿</div>
+            <h2 class="text-2xl sm:text-3xl font-bold text-[#5C4033] mb-1">本局成绩结算</h2>
+            <div id="rankTitle" class="inline-block bg-[#FFE8C8] text-[#D96B27] border-2 border-[#FFB86C] px-4 py-1 rounded-full text-xs sm:text-sm font-bold mb-4">
+                萌宠塔见习铲屎官
+            </div>
+
+            <!-- 单局猫爪币发放明细卡片 -->
+            <div class="bg-gradient-to-r from-[#FFF6E5] to-[#FFE9C6] border-2 border-[#FFB86C] rounded-2xl p-3 mb-4">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-xs font-bold text-[#7A5C43]">本局获得猫爪币</span>
+                    <span class="text-xl sm:text-2xl font-bold text-[#E67E22] flex items-center gap-1">
+                        <span>+</span><span id="earnedPawCoins">0</span><span>🐾</span>
+                    </span>
+                </div>
+                <div id="rewardBreakdownText" class="text-[11px] text-[#9C7A63] text-left border-t border-[#E6C9A8]/70 pt-1.5 flex justify-between">
+                    <span>基础层数 +0🐾 · 里程碑 +0🐾</span>
+                    <span class="font-bold text-[#7A5C43]">总余额: <span id="afterSettleWallet">30</span>🐾</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 mb-5">
+                <div class="bg-[#FFF4E4] border-2 border-[#E6C9A8] rounded-2xl p-2.5">
+                    <div class="text-[11px] text-[#9C7A63] font-bold">本次叠高</div>
+                    <div id="finalScore" class="text-lg sm:text-xl font-bold text-[#FF7B39]">0 层</div>
+                </div>
+                <div class="bg-[#F0FBE9] border-2 border-[#BBE5A8] rounded-2xl p-2.5">
+                    <div class="text-[11px] text-[#6B9C59] font-bold">个人最佳</div>
+                    <div id="finalBestScore" class="text-lg sm:text-xl font-bold text-[#5EC45C]">0 层</div>
+                </div>
+                <div class="bg-[#EEF7FF] border-2 border-[#B8DCFF] rounded-2xl p-2.5">
+                    <div class="text-[11px] text-[#4A89DC] font-bold">当前排名</div>
+                    <div id="finalRankPos" class="text-lg sm:text-xl font-bold text-[#3B7DDD]">第1名</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-2.5">
+                <button id="restartBtn" class="cute-btn cute-btn-green w-full py-3 rounded-2xl text-lg sm:text-xl font-bold tracking-wider">
+                    再来一局 🔄
+                </button>
+                <button id="overRankBtn" class="cute-btn w-full py-2.5 rounded-2xl text-base sm:text-lg font-bold tracking-wider">
+                    🏆 查看排行榜
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 萌宠排行榜弹窗 -->
+    <div id="leaderboardModal" class="hidden fixed inset-0 bg-[#5C4033]/50 backdrop-blur-xs flex items-center justify-center p-4 z-40">
+        <div class="cute-card max-w-md w-full p-5 sm:p-6 flex flex-col max-h-[86vh]">
+            <div class="flex justify-between items-center mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-2xl sm:text-3xl">🏆</span>
+                    <h2 class="text-xl sm:text-2xl font-bold text-[#5C4033]">萌宠叠叠乐风云榜</h2>
+                </div>
+                <button id="closeRankBtn" class="w-9 h-9 rounded-full bg-[#FFE8C8] border-2 border-[#7A5C43] text-[#7A5C43] font-bold flex items-center justify-center active:translate-y-0.5">
+                    ✕
+                </button>
+            </div>
+
+            <p class="text-xs text-[#8C6D59] mb-3">
+                展示各位参赛账号的最高叠高纪录，快去冲击榜首赢取更多猫爪币吧！
+            </p>
+
+            <!-- 榜单列表容器 -->
+            <div id="leaderboardList" class="cute-scroll overflow-y-auto flex-1 space-y-2 pr-1 mb-4">
+                <!-- 动态渲染榜单条目 -->
+            </div>
+
+            <button id="closeRankBottomBtn" class="cute-btn w-full py-2.5 rounded-2xl text-base sm:text-lg font-bold">
+                继续去挑战 🐾
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * 1. Web Audio API 治愈系音效合成器（无需任何外部音频文件）
+ * ============================================================================
+ */
+class SoundFX {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+        }
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+    }
+
+    // 释放萌宠时的轻快嗖声
+    playDrop() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(260, now + 0.14);
+
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.15);
+    }
+
+    // 可爱猫咪“喵~”声合成
+    playMeow(pitchScale = 1.0) {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'triangle';
+        const baseFreq = 580 * pitchScale;
+        osc.frequency.setValueAtTime(baseFreq * 0.85, now);
+        osc.frequency.linearRampToValueAtTime(baseFreq * 1.25, now + 0.12);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.7, now + 0.36);
+
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1100, now);
+        filter.Q.value = 2.5;
+
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.24, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.39);
+    }
+
+    // 可爱小狗“汪！”声合成
+    playWoof(pitchScale = 1.0) {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sawtooth';
+        const baseFreq = 260 * pitchScale;
+        osc.frequency.setValueAtTime(baseFreq * 0.9, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.5, now + 0.05);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, now + 0.18);
+
+        // 低通滤波让声音圆润不刺耳
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(900, now);
+
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.22, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.2);
+    }
+
+    // 软弹落地音效
+    playSquish() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(320, now + 0.08);
+        osc.frequency.exponentialRampToValueAtTime(120, now + 0.16);
+
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.18);
+    }
+
+    // 得分叮咚音效
+    playScore() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        [659.25, 880].forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+            gain.gain.setValueAtTime(0.14, now + idx * 0.07);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.22);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.07);
+            osc.stop(now + idx * 0.07 + 0.23);
+        });
+    }
+
+    // 破纪录欢呼音效
+    playRecordFanfare() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+            gain.gain.setValueAtTime(0.18, now + idx * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.35);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.09);
+            osc.stop(now + idx * 0.09 + 0.36);
+        });
+    }
+
+    // 游戏失败滑落音效
+    playGameOver() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const notes = [440, 392, 349.23, 293.66];
+        notes.forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.14);
+            gain.gain.setValueAtTime(0.18, now + i * 0.14);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.25);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.14);
+            osc.stop(now + i * 0.14 + 0.26);
+        });
+    }
+}
+
+const sound = new SoundFX();
+
+/**
+ * ============================================================================
+ * 2. 萌宠图鉴配置（10种长宽比例各异的猫狗造型：超长条、宽扁、方正、圆球、高挑、迷你）
+ *    通过 weight 权重调控出现概率：大幅提高长条形与方正型占比，减少圆球与迷你型占比
+ * ============================================================================
+ */
+const PET_TYPES = [
+    // --- 超长条型（适合打底横梁，高权重出现） ---
+    {
+        id: 'dachshund_dog',
+        name: '超长腊肠犬',
+        species: 'dog',
+        shapeTag: '超长横梁',
+        weight: 22,
+        w: 150, h: 52,
+        bodyColor: '#8D4925',
+        bellyColor: '#D98A4E',
+        earInner: '#5C2C14',
+        cheekColor: '#FF8A80',
+        pitch: 0.9,
+        density: 0.0025
+    },
+    {
+        id: 'long_white_cat',
+        name: '液态长条猫',
+        species: 'cat',
+        shapeTag: '超长横梁',
+        weight: 22,
+        w: 142, h: 50,
+        bodyColor: '#FFFDF9',
+        bellyColor: '#FFF3E0',
+        earInner: '#FFA8B8',
+        cheekColor: '#FF94A8',
+        pitch: 1.12,
+        density: 0.0022
+    },
+    // --- 宽扁与方正稳重型（高权重出现，接触面平整易堆叠） ---
+    {
+        id: 'corgi_dog',
+        name: '宽面包柯基',
+        species: 'dog',
+        shapeTag: '宽稳底座',
+        weight: 18,
+        w: 122, h: 60,
+        bodyColor: '#F7B05B',
+        bellyColor: '#FFFFFF',
+        earInner: '#E88D67',
+        cheekColor: '#FF8A80',
+        pitch: 1.15,
+        density: 0.0025
+    },
+    {
+        id: 'orange_cat',
+        name: '方吐司大橘',
+        species: 'cat',
+        shapeTag: '方正稳重',
+        weight: 18,
+        w: 94, h: 74,
+        bodyColor: '#FFB35C',
+        bellyColor: '#FFF3E0',
+        stripeColor: '#E68325',
+        earInner: '#FF9E9E',
+        cheekColor: '#FF8A8A',
+        pitch: 0.95,
+        density: 0.0024
+    },
+    {
+        id: 'ragdoll_cat',
+        name: '方团布偶猫',
+        species: 'cat',
+        shapeTag: '方正萌宠',
+        weight: 15,
+        w: 88, h: 74,
+        bodyColor: '#FAF5EF',
+        maskColor: '#8D7365',
+        earInner: '#F4A4A4',
+        eyeColor: '#5BC0EB',
+        cheekColor: '#FFA6B8',
+        pitch: 1.15,
+        density: 0.0022
+    },
+    {
+        id: 'husky_dog',
+        name: '方脸二哈',
+        species: 'dog',
+        shapeTag: '方正萌宠',
+        weight: 14,
+        w: 90, h: 76,
+        bodyColor: '#7A869A',
+        bellyColor: '#FFFFFF',
+        earInner: '#B3BAC5',
+        eyeColor: '#4FC3F7',
+        cheekColor: '#FF9E9E',
+        pitch: 0.85,
+        density: 0.0025
+    },
+    // --- 高挑竖立型（适量出现，接触底面加宽更稳） ---
+    {
+        id: 'tall_shiba',
+        name: '端坐柴犬',
+        species: 'dog',
+        shapeTag: '高挑冲层',
+        weight: 9,
+        w: 72, h: 88,
+        bodyColor: '#F4A24C',
+        bellyColor: '#FFFDF7',
+        earInner: '#D97B29',
+        cheekColor: '#FF8A80',
+        pitch: 1.02,
+        density: 0.0022
+    },
+    // --- 圆球与迷你型（低权重调剂出现，减少滚动滑落风险） ---
+    {
+        id: 'cow_cat',
+        name: '圆球奶牛猫',
+        species: 'cat',
+        shapeTag: '圆滚滚',
+        weight: 5,
+        w: 76, h: 72,
+        bodyColor: '#FFFFFF',
+        patch1: '#3B3842',
+        patch2: '#3B3842',
+        earInner: '#FFA8B8',
+        cheekColor: '#FF8A8A',
+        pitch: 1.05,
+        density: 0.0022
+    },
+    {
+        id: 'french_bulldog',
+        name: '法斗小团子',
+        species: 'dog',
+        shapeTag: '圆滚滚',
+        weight: 5,
+        w: 78, h: 74,
+        bodyColor: '#D7C4B0',
+        bellyColor: '#F5ECE2',
+        earInner: '#B89F8D',
+        cheekColor: '#FF8A80',
+        pitch: 0.88,
+        density: 0.0026
+    },
+    {
+        id: 'mini_kitten',
+        name: '迷你小奶猫',
+        species: 'cat',
+        shapeTag: '迷你轻量',
+        weight: 5,
+        w: 62, h: 50,
+        bodyColor: '#FFE082',
+        bellyColor: '#FFFDF7',
+        earInner: '#FF9E9E',
+        cheekColor: '#FF8A80',
+        pitch: 1.35,
+        density: 0.0018
+    }
+];
+
+/**
+ * ============================================================================
+ * 3. 游戏主逻辑、排行榜管理与 Matter.js 物理世界
+ * ============================================================================
+ */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const nextPetCanvas = document.getElementById('nextPetCanvas');
+const nextPetCtx = nextPetCanvas.getContext('2d');
+
+// UI 元素引用
+const scoreDisplay = document.getElementById('scoreDisplay');
+const bestScoreDisplay = document.getElementById('bestScoreDisplay');
+const pawCoinDisplay = document.getElementById('pawCoinDisplay');
+const startPawCoinDisplay = document.getElementById('startPawCoinDisplay');
+const accountNameDisplay = document.getElementById('accountNameDisplay');
+const speedLevelDisplay = document.getElementById('speedLevelDisplay');
+const nextPetNameEl = document.getElementById('nextPetName');
+const startModal = document.getElementById('startModal');
+const reviveModal = document.getElementById('reviveModal');
+const gameOverModal = document.getElementById('gameOverModal');
+const leaderboardModal = document.getElementById('leaderboardModal');
+const leaderboardList = document.getElementById('leaderboardList');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+const muteBtn = document.getElementById('muteBtn');
+const muteIcon = document.getElementById('muteIcon');
+const hintBar = document.getElementById('hintBar');
+const softDropControls = document.getElementById('softDropControls');
+const softDropBtn = document.getElementById('softDropBtn');
+
+// 排行榜初始拟真高手数据与本地存储键
+const STORAGE_KEYS = {
+    BEST_SCORE: 'catDogTowerBest_v3',
+    ACCOUNT_NAME: 'catDogTowerAccountName_v3',
+    LEADERBOARD: 'catDogTowerLeaderboard_v3',
+    PAW_COINS: 'catDogTowerPawCoins_v3'
+};
+
+/**
+ * 自动获取用户账号名称（优先读取宿主环境/URL参数/本地账号信息，无则生成唯一账号ID）
+ */
+function resolveUserAccountName() {
+    // 1. 尝试从 URL 查询参数读取（如 ?username=xxx 或 ?nickname=xxx）
+    const params = new URLSearchParams(window.location.search);
+    const paramName = params.get('username') || params.get('nickname') || params.get('user');
+    if (paramName && paramName.trim()) {
+        const clean = paramName.trim().slice(0, 14);
+        localStorage.setItem(STORAGE_KEYS.ACCOUNT_NAME, clean);
+        return clean;
+    }
+
+    // 2. 尝试读取全局注入的账号对象或已持久化的账号名
+    if (typeof window.__USER_PROFILE__ !== 'undefined' && window.__USER_PROFILE__.name) {
+        return String(window.__USER_PROFILE__.name).trim().slice(0, 14);
+    }
+
+    let stored = localStorage.getItem(STORAGE_KEYS.ACCOUNT_NAME);
+    if (!stored) {
+        const randomCode = Math.floor(1000 + Math.random() * 9000);
+        stored = `铲屎官#${randomCode}`;
+        localStorage.setItem(STORAGE_KEYS.ACCOUNT_NAME, stored);
+    }
+    return stored;
+}
+
+const playerName = resolveUserAccountName();
+accountNameDisplay.textContent = playerName;
+
+// 猫爪币钱包与权重配置
+const PAW_ECONOMY = {
+    INITIAL_COINS: 30,          // 新账号初始赠送 30 猫爪币
+    PER_LAYER_REWARD: 2,        // 每稳固 1 层奖励 2 猫爪币
+    MILESTONE_STEP: 5,          // 每 5 层为一个里程碑
+    MILESTONE_BONUS: 5,         // 每个里程碑额外奖励 5 猫爪币
+    NEW_RECORD_BONUS: 10,       // 刷新个人纪录或进前三额外奖励 10 猫爪币
+    REVIVE_BASE_COST: 15,       // 第 1 次复活消耗 15 猫爪币
+    REVIVE_STEP_COST: 15        // 每次复活递增 15 猫爪币 (15 -> 30 -> 45...)
+};
+
+let pawCoins = parseInt(localStorage.getItem(STORAGE_KEYS.PAW_COINS) ?? PAW_ECONOMY.INITIAL_COINS, 10);
+if (isNaN(pawCoins) || pawCoins < 0) pawCoins = PAW_ECONOMY.INITIAL_COINS;
+
+function updatePawCoinsUI() {
+    localStorage.setItem(STORAGE_KEYS.PAW_COINS, pawCoins);
+    pawCoinDisplay.textContent = pawCoins;
+    startPawCoinDisplay.textContent = pawCoins;
+}
+updatePawCoinsUI();
+
+const DEFAULT_LEADERBOARD = [
+    { id: 'npc_1', name: '通天橘座大人', avatar: '🐱', score: 28, title: '通天萌宠塔神明', isPlayer: false },
+    { id: 'npc_2', name: '腊肠建筑大师', avatar: '🌭', score: 22, title: '传奇猫狗平衡大师', isPlayer: false },
+    { id: 'npc_3', name: '柴犬不倒翁', avatar: '🐕', score: 17, title: '传奇猫狗平衡大师', isPlayer: false },
+    { id: 'npc_4', name: '布偶小仙女', avatar: '🐈', score: 13, title: '金牌毛茸茸建筑师', isPlayer: false },
+    { id: 'npc_5', name: '柯基底盘稳', avatar: '🐶', score: 9, title: '合格猫狗叠叠乐手', isPlayer: false },
+    { id: 'npc_6', name: '法斗小肉丸', avatar: '🐾', score: 6, title: '合格猫狗叠叠乐手', isPlayer: false },
+    { id: 'npc_7', name: '奶猫学徒工', avatar: '🍼', score: 3, title: '萌宠塔见习铲屎官', isPlayer: false }
+];
+
+// 获取称号辅助函数
+function getRankTitleByScore(s) {
+    if (s >= 25) return { title: '通天萌宠塔神明 ✨', emoji: '👑' };
+    if (s >= 16) return { title: '传奇猫狗平衡大师', emoji: '🏆' };
+    if (s >= 10) return { title: '金牌毛茸茸建筑师', emoji: '😻' };
+    if (s >= 5) return { title: '合格猫狗叠叠乐手', emoji: '🐶' };
+    return { title: '萌宠塔见习铲屎官', emoji: '😿' };
+}
+
+// 读取并合并排行榜数据
+function getLeaderboardData() {
+    let saved = [];
+    try {
+        saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.LEADERBOARD) || '[]');
+    } catch (e) {
+        saved = [];
+    }
+    const combined = [...DEFAULT_LEADERBOARD, ...saved];
+    combined.sort((a, b) => b.score - a.score);
+    return combined.slice(0, 15);
+}
+
+// 记录玩家一局战绩并返回排名信息
+function recordPlayerScore(finalScore) {
+    const { title } = getRankTitleByScore(finalScore);
+    const avatars = ['🐱', '🐶', '🦊', '🐼', '🐾'];
+    const randomAvatar = avatars[finalScore % avatars.length];
+
+    let saved = [];
+    try {
+        saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.LEADERBOARD) || '[]');
+    } catch (e) {
+        saved = [];
+    }
+
+    const existingIdx = saved.findIndex(item => item.isPlayer && item.name === playerName);
+    if (existingIdx !== -1) {
+        if (finalScore > saved[existingIdx].score) {
+            saved[existingIdx].score = finalScore;
+            saved[existingIdx].title = title;
+        }
+    } else if (finalScore > 0) {
+        saved.push({
+            id: 'player_' + Date.now(),
+            name: playerName,
+            avatar: randomAvatar,
+            score: finalScore,
+            title: title,
+            isPlayer: true
+        });
+    }
+
+    localStorage.setItem(STORAGE_KEYS.LEADERBOARD, JSON.stringify(saved));
+
+    const fullBoard = getLeaderboardData();
+    const rankIndex = fullBoard.findIndex(item => item.isPlayer && item.name === playerName);
+    return rankIndex !== -1 ? rankIndex + 1 : fullBoard.length + 1;
+}
+
+// 渲染排行榜弹窗列表
+function renderLeaderboardModal() {
+    const list = getLeaderboardData();
+    leaderboardList.innerHTML = '';
+
+    list.forEach((item, index) => {
+        const rank = index + 1;
+        let rankBadge = `<span class="w-7 h-7 rounded-full bg-[#EFE2D3] text-[#7A5C43] font-bold text-sm flex items-center justify-center shrink-0">${rank}</span>`;
+        if (rank === 1) rankBadge = `<span class="text-2xl w-7 text-center shrink-0">🥇</span>`;
+        else if (rank === 2) rankBadge = `<span class="text-2xl w-7 text-center shrink-0">🥈</span>`;
+        else if (rank === 3) rankBadge = `<span class="text-2xl w-7 text-center shrink-0">🥉</span>`;
+
+        const isMe = item.isPlayer && item.name === playerName;
+        const rowClass = isMe
+            ? 'bg-gradient-to-r from-[#FFF0D6] to-[#FFE3B8] border-2 border-[#FF9F43] shadow-xs'
+            : 'bg-[#FFF9F0] border border-[#EAD5BE]';
+
+        const row = document.createElement('div');
+        row.className = `${rowClass} rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2`;
+        row.innerHTML = `
+            <div class="flex items-center gap-2.5 min-w-0">
+                ${rankBadge}
+                <div class="w-9 h-9 rounded-full bg-white border-2 border-[#E6C9A8] flex items-center justify-center text-lg shrink-0">
+                    ${item.avatar}
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="font-bold text-sm sm:text-base text-[#5C4033] truncate">${item.name}</span>
+                        ${isMe ? '<span class="bg-[#FF7B39] text-white text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0">我</span>' : ''}
+                    </div>
+                    <div class="text-[11px] text-[#9C7A63] truncate">${item.title}</div>
+                </div>
+            </div>
+            <div class="text-right shrink-0">
+                <div class="text-base sm:text-lg font-bold text-[#FF7B39]">${item.score} 层</div>
+            </div>
+        `;
+        leaderboardList.appendChild(row);
+    });
+
+    leaderboardModal.classList.remove('hidden');
+}
+
+// Matter.js 模块解构
+const { Engine, World, Bodies, Body, Events, Composite } = Matter;
+
+let engine;
+let world;
+let basePlatform; // 底座草地平台
+let stackedPets = []; // 已释放的猫狗刚体数组
+let particles = [];   // 粒子特效数组（星星、爱心、彩带）
+let clouds = [];      // 背景漂浮云朵
+
+// 游戏状态变量
+let gameState = 'START'; // 'START', 'PLAYING', 'REVIVE_PROMPT', 'GAMEOVER'
+let score = 0;
+let reviveCount = 0; // 本局已复活次数
+let speedLevel = 1; // 俄罗斯方块式速度等级 (Lv.1 起步)
+let isSoftDropping = false; // 玩家是否正在按住软降加速
+let activeFallingPet = null; // 当前正在空中下落、尚未触碰塔身的萌宠刚体
+let bestScore = parseInt(localStorage.getItem(STORAGE_KEYS.BEST_SCORE) || '0', 10);
+bestScoreDisplay.textContent = bestScore;
+
+// 摄像机与尺寸参数
+let viewWidth = window.innerWidth;
+let viewHeight = window.innerHeight;
+let dpr = Math.min(window.devicePixelRatio || 1, 2);
+let cameraY = 0;       // 摄像机当前 Y 偏移（向上为负）
+let targetCameraY = 0; // 目标摄像机 Y 偏移
+let baseTopY = 0;      // 底座顶部的世界坐标 Y
+
+// 吊钩与当前/下一只待释放萌宠状态
+let claw = {
+    x: 0,
+    y: 112,
+    angle: 0,
+    time: 0,
+    speed: 2.0,
+    amplitude: 140,
+    holdingPet: null,
+    nextPet: null,
+    canDrop: true,
+    dropCooldown: 0,
+    clawOpenAmount: 0 // 0 = 闭合抓紧, 1 = 张开释放
+};
+
+// 初始化云朵背景
+function initClouds() {
+    clouds = [];
+    for (let i = 0; i < 8; i++) {
+        clouds.push({
+            x: Math.random() * viewWidth,
+            y: Math.random() * viewHeight * 0.85,
+            scale: 0.5 + Math.random() * 0.7,
+            speed: 0.15 + Math.random() * 0.25,
+            layer: i % 2
+        });
+    }
+}
+
+// 调整画布尺寸并保持响应式
+function resizeCanvas() {
+    viewWidth = window.innerWidth;
+    viewHeight = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = viewWidth * dpr;
+    canvas.height = viewHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 限制摆动幅度适应手机和桌面宽度
+    claw.amplitude = Math.min(viewWidth * 0.34, 210);
+}
+
+window.addEventListener('resize', () => {
+    resizeCanvas();
+});
+
+// 初始化/重置游戏世界
+function initGame() {
+    resizeCanvas();
+    initClouds();
+
+    // 清理旧物理引擎
+    if (engine) {
+        World.clear(world);
+        Engine.clear(engine);
+        Events.off(engine);
+    }
+
+    // 创建高精度物理引擎（降低整体重力使已落地的塔身稳定，空中萌宠由可控下落速度驱动）
+    engine = Engine.create({
+        positionIterations: 10,
+        velocityIterations: 8
+    });
+    world = engine.world;
+    world.gravity.y = 0.72;
+
+    stackedPets = [];
+    particles = [];
+    score = 0;
+    reviveCount = 0;
+    speedLevel = 1;
+    isSoftDropping = false;
+    activeFallingPet = null;
+    scoreDisplay.textContent = '0';
+    speedLevelDisplay.textContent = 'Lv.1';
+
+    cameraY = 0;
+    targetCameraY = 0;
+    // 底座平台位置（屏幕底部上方一定高度，适当加长以提升容错与打底空间）
+    const platformWidth = Math.min(viewWidth * 0.78, 360);
+    const platformHeight = 48;
+    baseTopY = viewHeight - 125;
+
+    basePlatform = Bodies.rectangle(
+        viewWidth / 2,
+        baseTopY + platformHeight / 2,
+        platformWidth,
+        platformHeight,
+        {
+            isStatic: true,
+            friction: 1.0,
+            frictionStatic: 4.0,
+            restitution: 0.0,
+            chamfer: { radius: 14 },
+            label: 'base'
+        }
+    );
+    World.add(world, basePlatform);
+
+    // 碰撞事件监听：萌宠落地反馈
+    Events.on(engine, 'collisionStart', handleCollision);
+
+    // 预生成首轮待释放萌宠与下一只预览
+    claw.holdingPet = null;
+    claw.nextPet = null;
+    spawnNextPet();
+}
+
+// 创建一个随机长短比例的萌宠实例（按 weight 加权随机，优先掉落长条与方正型）
+function createRandomPetInstance() {
+    const totalWeight = PET_TYPES.reduce((sum, item) => sum + (item.weight || 10), 0);
+    let rand = Math.random() * totalWeight;
+    let template = PET_TYPES[0];
+    for (let i = 0; i < PET_TYPES.length; i++) {
+        rand -= (PET_TYPES[i].weight || 10);
+        if (rand <= 0) {
+            template = PET_TYPES[i];
+            break;
+        }
+    }
+
+    // 在各自基础长宽比之上叠加小幅随机变化
+    const widthScale = 0.92 + Math.random() * 0.18;
+    const heightScale = 0.94 + Math.random() * 0.12;
+    return {
+        ...template,
+        w: Math.round(template.w * widthScale),
+        h: Math.round(template.h * heightScale),
+        blinkTimer: 1 + Math.random() * 3,
+        isBlinking: false,
+        tailPhase: Math.random() * Math.PI * 2
+    };
+}
+
+// 绘制右上角「下一只」迷你预览图
+function renderNextPetPreview(pet) {
+    if (!pet) return;
+    nextPetNameEl.textContent = pet.name;
+    const cw = nextPetCanvas.width;
+    const ch = nextPetCanvas.height;
+    nextPetCtx.clearRect(0, 0, cw, ch);
+
+    const scaleX = (cw - 14) / pet.w;
+    const scaleY = (ch - 10) / pet.h;
+    const scale = Math.min(scaleX, scaleY, 0.55);
+
+    nextPetCtx.save();
+    nextPetCtx.translate(cw / 2, ch / 2 + 2);
+    nextPetCtx.scale(scale, scale);
+    drawPetOnContext(nextPetCtx, 0, 0, 0, {
+        ...pet,
+        squashX: 1,
+        squashY: 1,
+        mood: 'normal',
+        isBlinking: false,
+        tailPhase: 0.6
+    });
+    nextPetCtx.restore();
+}
+
+// 生成下一只待掉落的萌宠并更新预览
+function spawnNextPet() {
+    claw.holdingPet = claw.nextPet || createRandomPetInstance();
+    claw.nextPet = createRandomPetInstance();
+    renderNextPetPreview(claw.nextPet);
+
+    claw.canDrop = true;
+    claw.clawOpenAmount = 0;
+}
+
+// 释放当前吊钩上的萌宠
+function releasePet() {
+    if (!claw.canDrop || !claw.holdingPet || gameState !== 'PLAYING') return;
+
+    claw.canDrop = false;
+    claw.clawOpenAmount = 1;
+    sound.playDrop();
+
+    // 首次成功释放后淡出操作提示条
+    if (score === 0) {
+        hintBar.style.opacity = '0';
+    }
+
+    const petData = claw.holdingPet;
+    const spawnX = claw.x;
+    const spawnY = claw.y + 38 + petData.h * 0.45;
+
+    // 创建圆角矩形物理刚体（进一步加大静摩擦与动摩擦，减少不同形状接触时的侧滑）
+    const body = Bodies.rectangle(spawnX, spawnY, petData.w * 0.92, petData.h * 0.92, {
+        friction: 1.0,
+        frictionStatic: 4.5,
+        frictionAir: 0.035,
+        restitution: 0.0,
+        density: petData.density || 0.0023,
+        chamfer: { radius: Math.min(petData.w, petData.h) * 0.16 },
+        label: 'pet'
+    });
+
+    // 继承轻微摆动水平惯性，初始垂直下落速度放慢，给足微调观察时间
+    const vx = Math.cos(claw.time * claw.speed) * claw.amplitude * claw.speed * 0.005;
+    const initialFallSpeed = getNormalFallSpeed();
+    Body.setVelocity(body, { x: vx, y: initialFallSpeed });
+
+    // 绑定视觉与动画属性到刚体上
+    body.petInfo = {
+        ...petData,
+        hasLanded: false,
+        scored: false,
+        squashY: 1,       // 落地挤压动画缩放
+        squashX: 1,
+        mood: 'falling',  // 'falling', 'happy', 'panic', 'normal'
+        moodTimer: 0,
+        blinkTimer: 1.5 + Math.random() * 2,
+        isBlinking: false,
+        tailPhase: Math.random() * Math.PI * 2
+    };
+
+    World.add(world, body);
+    stackedPets.push(body);
+    activeFallingPet = body;
+    claw.holdingPet = null;
+
+    // 0.75秒后吊钩抓取下一只新萌宠
+    setTimeout(() => {
+        if (gameState === 'PLAYING') {
+            spawnNextPet();
+        }
+    }, 750);
+}
+
+// 计算当前等级的正常下落速度（Tetris 风格渐进加速，前期非常平缓）
+function getNormalFallSpeed() {
+    // Lv.1 为 2.35 px/frame，每升 1 级增加 0.42，上限 6.8
+    return Math.min(2.35 + (speedLevel - 1) * 0.42, 6.8);
+}
+
+// 实时控制空中萌宠的下落速度（支持慢速微调 + Soft Drop 软降 + 落地前安全缓冲）
+function applyControlledFallVelocity() {
+    if (!activeFallingPet || !activeFallingPet.petInfo || activeFallingPet.petInfo.hasLanded) {
+        return;
+    }
+
+    const normalSpeed = getNormalFallSpeed();
+    const softDropSpeed = Math.max(normalSpeed * 2.45, 7.6);
+    let targetVy = isSoftDropping ? softDropSpeed : normalSpeed;
+
+    // 估算当前塔顶高度，在快接触塔顶时进行柔和缓冲，防止软降把塔砸塌
+    let currentTowerTopY = baseTopY;
+    for (let i = 0; i < stackedPets.length; i++) {
+        const p = stackedPets[i];
+        if (p !== activeFallingPet && p.petInfo && p.petInfo.hasLanded) {
+            const topY = p.position.y - p.petInfo.h * 0.5;
+            if (topY < currentTowerTopY) {
+                currentTowerTopY = topY;
+            }
+        }
+    }
+
+    const petBottomY = activeFallingPet.position.y + activeFallingPet.petInfo.h * 0.46;
+    const distToTop = currentTowerTopY - petBottomY;
+    if (isSoftDropping && distToTop < 38) {
+        // 临近接触面时自动平滑降速到接近正常落位速度，保护下方结构
+        targetVy = Math.min(targetVy, normalSpeed + 1.35);
+    }
+
+    // 平滑插值调整垂直速度，消除重力带来的无限制猛砸加速度
+    const currentVy = activeFallingPet.velocity.y;
+    const nextVy = currentVy + (targetVy - currentVy) * 0.35;
+    Body.setVelocity(activeFallingPet, {
+        x: activeFallingPet.velocity.x * 0.99,
+        y: nextVy
+    });
+}
+
+// 处理物理碰撞事件（音效 + 挤压形变 + 粒子特效）
+function handleCollision(event) {
+    if (gameState !== 'PLAYING') return;
+    const pairs = event.pairs;
+
+    for (let i = 0; i < pairs.length; i++) {
+        const { bodyA, bodyB } = pairs[i];
+        const petBody = bodyA.label === 'pet' ? bodyA : (bodyB.label === 'pet' ? bodyB : null);
+
+        if (petBody && petBody.petInfo && !petBody.petInfo.hasLanded) {
+            const speed = petBody.speed;
+            if (speed > 0.6) {
+                petBody.petInfo.hasLanded = true;
+                if (activeFallingPet === petBody) {
+                    activeFallingPet = null;
+                }
+                // 限制触碰瞬间的最大冲击速度，防止高处落下砸翻下层
+                if (petBody.velocity.y > 4.2) {
+                    Body.setVelocity(petBody, { x: petBody.velocity.x * 0.7, y: 4.2 });
+                }
+                petBody.petInfo.squashY = 0.78;
+                petBody.petInfo.squashX = 1.20;
+                petBody.petInfo.mood = 'happy';
+                petBody.petInfo.moodTimer = 1.8;
+
+                // 播放对应萌宠叫声与软弹声
+                sound.playSquish();
+                if (petBody.petInfo.species === 'cat') {
+                    sound.playMeow(petBody.petInfo.pitch);
+                } else {
+                    sound.playWoof(petBody.petInfo.pitch);
+                }
+
+                // 在碰撞接触点生成爱心与星星粒子
+                const contact = pairs[i].collision.supports[0] || petBody.position;
+                spawnParticles(contact.x, contact.y, 8);
+            }
+        }
+    }
+}
+
+// 生成落地粒子特效（爱心与小星星）
+function spawnParticles(x, y, count) {
+    const shapes = ['heart', 'star', 'sparkle'];
+    const colors = ['#FF7B9C', '#FFD166', '#8CE08A', '#70D6FF', '#FF9F43'];
+
+    for (let i = 0; i < count; i++) {
+        const angle = -Math.PI * Math.random(); // 向上方扇形散开
+        const speed = 1.8 + Math.random() * 3.5;
+        particles.push({
+            x: x + (Math.random() - 0.5) * 30,
+            y: y,
+            vx: Math.cos(angle) * speed + (Math.random() - 0.5) * 2,
+            vy: Math.sin(angle) * speed - 1.5,
+            size: 7 + Math.random() * 6,
+            rotation: Math.random() * Math.PI * 2,
+            vRot: (Math.random() - 0.5) * 0.15,
+            alpha: 1,
+            shape: shapes[Math.floor(Math.random() * shapes.length)],
+            color: colors[Math.floor(Math.random() * colors.length)]
+        });
+    }
+}
+
+// 更新分数与摄像机追踪高度
+function updateTowerState(dt) {
+    let highestY = baseTopY;
+    let settledCount = 0;
+
+    for (let i = stackedPets.length - 1; i >= 0; i--) {
+        const b = stackedPets[i];
+        const info = b.petInfo;
+
+        // 恢复落地挤压弹性形变
+        info.squashX += (1 - info.squashX) * 10 * dt;
+        info.squashY += (1 - info.squashY) * 10 * dt;
+
+        // 眨眼与尾巴摇摆计时
+        info.tailPhase += dt * (info.species === 'dog' ? 9 : 4);
+        info.blinkTimer -= dt;
+        if (info.blinkTimer <= 0) {
+            info.isBlinking = !info.isBlinking;
+            info.blinkTimer = info.isBlinking ? 0.14 : (2.2 + Math.random() * 3);
+        }
+
+        // 检查是否跌落出底座下方（游戏失败条件）
+        if (b.position.y > baseTopY + 130) {
+            triggerGameOver();
+            return;
+        }
+
+        // 统计已经稳住的猫狗（速度趋近于0且在底座上方）
+        const isSettled = b.speed < 0.35 && Math.abs(b.angularVelocity) < 0.04 && b.position.y < baseTopY + 20;
+        if (isSettled) {
+            settledCount++;
+            // 对已稳住的萌宠施加额外横向防滑与角速度阻尼，防止被上方异形萌宠顶滑
+            if (Math.abs(b.velocity.x) < 0.65) {
+                Body.setVelocity(b, { x: b.velocity.x * 0.65, y: b.velocity.y });
+            }
+            if (Math.abs(b.angularVelocity) < 0.06) {
+                Body.setAngularVelocity(b, b.angularVelocity * 0.7);
+            }
+            const topOfPet = b.position.y - info.h * 0.5;
+            if (topOfPet < highestY) {
+                highestY = topOfPet;
+            }
+            if (!info.scored) {
+                info.scored = true;
+                sound.playScore();
+            }
+        }
+
+        // 动态表情判断：倾斜角度过大或角速度大时变成惊慌表情！
+        const tilt = Math.abs(b.angle);
+        if (tilt > 0.32 || Math.abs(b.angularVelocity) > 0.08) {
+            info.mood = 'panic';
+        } else if (info.moodTimer > 0) {
+            info.moodTimer -= dt;
+        } else if (info.hasLanded) {
+            info.mood = 'normal';
+        }
+    }
+
+    // 更新当前得分与俄罗斯方块式速度等级
+    if (settledCount !== score) {
+        score = settledCount;
+        scoreDisplay.textContent = score;
+        if (score > bestScore) {
+            bestScore = score;
+            bestScoreDisplay.textContent = bestScore;
+            localStorage.setItem(STORAGE_KEYS.BEST_SCORE, bestScore);
+        }
+
+        // 每成功堆叠 3 层升 1 级，平滑加快下落与吊钩摆动节奏
+        const newLevel = Math.floor(score / 3) + 1;
+        if (newLevel !== speedLevel) {
+            speedLevel = newLevel;
+            speedLevelDisplay.textContent = `Lv.${speedLevel}`;
+        }
+        claw.speed = Math.min(1.55 + (speedLevel - 1) * 0.22, 3.2);
+    }
+
+    // 计算摄像机目标高度：保证塔顶与吊钩之间始终留有舒适的操作空间
+    const desiredScreenTopY = viewHeight * 0.44;
+    const neededShift = highestY - desiredScreenTopY;
+    targetCameraY = Math.min(0, neededShift);
+
+    // 平滑插值移动摄像机
+    cameraY += (targetCameraY - cameraY) * 4.5 * dt;
+}
+
+// 计算下一次复活所需的猫爪币数量
+function getNextReviveCost() {
+    return PAW_ECONOMY.REVIVE_BASE_COST + reviveCount * PAW_ECONOMY.REVIVE_STEP_COST;
+}
+
+// 触发失误：先进入复活询问弹窗，由玩家自行决定是否消耗猫爪币复活
+function triggerGameOver() {
+    if (gameState === 'GAMEOVER' || gameState === 'REVIVE_PROMPT') return;
+    gameState = 'REVIVE_PROMPT';
+    isSoftDropping = false;
+
+    const cost = getNextReviveCost();
+    document.getElementById('reviveCurrentScore').textContent = `${score} 层`;
+    document.getElementById('reviveWalletDisplay').textContent = pawCoins;
+    document.getElementById('reviveCountNum').textContent = reviveCount + 1;
+    document.getElementById('reviveCostDisplay').textContent = cost;
+    document.getElementById('reviveBtnCost').textContent = cost;
+
+    const confirmBtn = document.getElementById('confirmReviveBtn');
+    const insufficientTip = document.getElementById('reviveInsufficientTip');
+
+    if (pawCoins >= cost) {
+        confirmBtn.disabled = false;
+        confirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        insufficientTip.classList.add('hidden');
+    } else {
+        confirmBtn.disabled = true;
+        confirmBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        insufficientTip.classList.remove('hidden');
+    }
+
+    sound.playGameOver();
+    reviveModal.classList.remove('hidden');
+}
+
+// 执行猫爪币复活：清理出界和顶部倾倒萌宠，扶正残余高塔并恢复游戏
+function executeRevive() {
+    const cost = getNextReviveCost();
+    if (pawCoins < cost || gameState !== 'REVIVE_PROMPT') return;
+
+    // 扣除猫爪币并增加本局复活计数
+    pawCoins -= cost;
+    reviveCount++;
+    updatePawCoinsUI();
+
+    reviveModal.classList.add('hidden');
+    sound.playRecordFanfare();
+
+    // 1. 移除所有已经掉落出底座下方，或者严重倾斜（角度>0.42弧度）的失衡萌宠
+    const survivors = [];
+    for (let i = 0; i < stackedPets.length; i++) {
+        const b = stackedPets[i];
+        const isOut = b.position.y > baseTopY + 30;
+        const isTilted = Math.abs(b.angle) > 0.42;
+        if (isOut || isTilted) {
+            World.remove(world, b);
+        } else {
+            survivors.push(b);
+        }
+    }
+
+    // 2. 若塔身仍然较高，额外移除最顶部的 1 只萌宠以确保绝对稳固
+    survivors.sort((a, b) => a.position.y - b.position.y); // 按 Y 从小到大（从高到低）排序
+    if (survivors.length > 2) {
+        const topUnstable = survivors.shift();
+        World.remove(world, topUnstable);
+    }
+
+    // 3. 归零剩余萌宠的速度、角速度与微倾角度，使高塔瞬间平稳
+    survivors.forEach(b => {
+        Body.setVelocity(b, { x: 0, y: 0 });
+        Body.setAngularVelocity(b, 0);
+        Body.setAngle(b, b.angle * 0.2);
+        b.petInfo.mood = 'happy';
+        b.petInfo.moodTimer = 1.5;
+        b.petInfo.hasLanded = true;
+    });
+
+    stackedPets = survivors;
+    activeFallingPet = null;
+
+    // 撒出金色复活爱心粒子
+    spawnParticles(viewWidth * 0.5, cameraY + viewHeight * 0.45, 22);
+
+    // 重新生成吊钩上的萌宠并继续游戏
+    spawnNextPet();
+    gameState = 'PLAYING';
+}
+
+// 最终单局结算：发放猫爪币并展示成绩单
+function finalizeGameOverSettlement() {
+    reviveModal.classList.add('hidden');
+    gameState = 'GAMEOVER';
+
+    const prevSessionBest = parseInt(sessionStorage.getItem('lastSessionBest') || '0', 10);
+    const isNewPersonalBest = score > 0 && score >= bestScore && score > prevSessionBest;
+    sessionStorage.setItem('lastSessionBest', bestScore);
+
+    // 记录战绩并计算最新排名
+    const rankPos = recordPlayerScore(score);
+
+    // 计算单局猫爪币奖励权重
+    const baseReward = score * PAW_ECONOMY.PER_LAYER_REWARD;
+    const milestoneCount = Math.floor(score / PAW_ECONOMY.MILESTONE_STEP);
+    const milestoneReward = milestoneCount * PAW_ECONOMY.MILESTONE_BONUS;
+    const bonusReward = (isNewPersonalBest || rankPos <= 3) && score > 0 ? PAW_ECONOMY.NEW_RECORD_BONUS : 0;
+    const totalEarned = baseReward + milestoneReward + bonusReward;
+
+    // 入账猫爪币
+    pawCoins += totalEarned;
+    updatePawCoinsUI();
+
+    if (isNewPersonalBest || rankPos <= 3) {
+        sound.playRecordFanfare();
+        document.getElementById('newRecordBanner').classList.remove('hidden');
+        spawnParticles(viewWidth * 0.3, cameraY + viewHeight * 0.3, 18);
+        spawnParticles(viewWidth * 0.7, cameraY + viewHeight * 0.3, 18);
+    } else {
+        document.getElementById('newRecordBanner').classList.add('hidden');
+    }
+
+    const { title, emoji } = getRankTitleByScore(score);
+
+    document.getElementById('overEmoji').textContent = emoji;
+    document.getElementById('rankTitle').textContent = title;
+    document.getElementById('earnedPawCoins').textContent = totalEarned;
+    document.getElementById('rewardBreakdownText').innerHTML = `
+        <span>层数 +${baseReward}🐾 · 里程碑 +${milestoneReward}🐾${bonusReward > 0 ? ` · 荣耀 +${bonusReward}🐾` : ''}</span>
+        <span class="font-bold text-[#7A5C43]">余额: ${pawCoins}🐾</span>
+    `;
+    document.getElementById('finalScore').textContent = `${score} 层`;
+    document.getElementById('finalBestScore').textContent = `${bestScore} 层`;
+    document.getElementById('finalRankPos').textContent = `第 ${rankPos} 名`;
+
+    gameOverModal.classList.remove('hidden');
+}
+
+/**
+ * ============================================================================
+ * 4. 手绘卡通风格渲染系统（背景、底座、吊爪、自适应长宽比萌宠与粒子）
+ * ============================================================================
+ */
+
+// 绘制背景天空、太阳与飘动云朵
+function drawBackground(dt) {
+    // 随高度变化的渐变天空（越往上越接近梦幻星空/晚霞感）
+    const heightRatio = Math.min(Math.abs(cameraY) / 1800, 1);
+    const grad = ctx.createLinearGradient(0, 0, 0, viewHeight);
+    if (heightRatio < 0.5) {
+        grad.addColorStop(0, '#BCE4FA');
+        grad.addColorStop(0.65, '#E6F5FD');
+        grad.addColorStop(1, '#FFF6E5');
+    } else {
+        grad.addColorStop(0, '#A5C8F5');
+        grad.addColorStop(0.5, '#D7E9FC');
+        grad.addColorStop(1, '#FCEBD5');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+    // 远景软萌云朵（带视差滚动）
+    clouds.forEach(c => {
+        c.x += c.speed;
+        if (c.x > viewWidth + 100) c.x = -100;
+
+        const parallaxY = (c.y - cameraY * (c.layer === 0 ? 0.15 : 0.3)) % (viewHeight + 160);
+        const drawY = parallaxY < -80 ? parallaxY + viewHeight + 160 : parallaxY;
+
+        ctx.save();
+        ctx.translate(c.x, drawY);
+        ctx.scale(c.scale, c.scale);
+        ctx.fillStyle = c.layer === 0 ? 'rgba(255, 255, 255, 0.65)' : 'rgba(255, 255, 255, 0.88)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 32, 0, Math.PI * 2);
+        ctx.arc(28, -8, 38, 0, Math.PI * 2);
+        ctx.arc(62, 0, 30, 0, Math.PI * 2);
+        ctx.arc(30, 12, 32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    });
+}
+
+// 绘制底部草地与温馨猫窝底座
+function drawBasePlatform() {
+    const pos = basePlatform.position;
+    const w = basePlatform.bounds.max.x - basePlatform.bounds.min.x;
+    const h = basePlatform.bounds.max.y - basePlatform.bounds.min.y;
+
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+
+    // 底部远景小山丘草地（仅在靠近地面时可见）
+    ctx.fillStyle = '#B8E994';
+    ctx.beginPath();
+    ctx.ellipse(0, h / 2 + 120, viewWidth * 0.9, 150, 0, Math.PI, 0);
+    ctx.fill();
+
+    ctx.fillStyle = '#9AEC7E';
+    ctx.beginPath();
+    ctx.ellipse(-viewWidth * 0.25, h / 2 + 135, viewWidth * 0.65, 140, 0, Math.PI, 0);
+    ctx.fill();
+
+    // 底座下方木桩支撑
+    ctx.fillStyle = '#C98A5B';
+    ctx.strokeStyle = '#6B4832';
+    ctx.lineWidth = 3.5;
+    roundRect(ctx, -w * 0.36, h * 0.3, w * 0.72, 140, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // 温馨软垫/草地主平台
+    ctx.fillStyle = '#7ED957';
+    roundRect(ctx, -w / 2, -h / 2, w, h, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    // 平台顶部高光草皮条
+    ctx.fillStyle = '#A6F075';
+    roundRect(ctx, -w / 2 + 6, -h / 2 + 4, w - 12, 14, 10);
+    ctx.fill();
+
+    // 平台上的小花朵装饰
+    drawTinyFlower(-w * 0.35, -h / 2 + 2, '#FF8FA3');
+    drawTinyFlower(w * 0.36, -h / 2 + 2, '#FFD166');
+
+    ctx.restore();
+}
+
+function drawTinyFlower(x, y, petalColor) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#68B848';
+    ctx.fillRect(-1.5, -8, 3, 8);
+    ctx.fillStyle = petalColor;
+    for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 4, -9 + Math.sin(a) * 4, 3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.fillStyle = '#FFF3B0';
+    ctx.beginPath();
+    ctx.arc(0, -9, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
+// 绘制顶部的机械娃娃机抓爪/木质吊钩
+function drawClaw() {
+    const cx = claw.x;
+    const cy = claw.y;
+    const openAngle = claw.clawOpenAmount * 0.48;
+
+    ctx.save();
+    // 顶部吊绳（延伸到屏幕顶部外）
+    ctx.strokeStyle = '#7A5C43';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx, -50);
+    ctx.lineTo(cx, cy);
+    ctx.stroke();
+
+    // 抓爪顶部圆球关节
+    ctx.translate(cx, cy);
+    ctx.fillStyle = '#FFB86C';
+    ctx.strokeStyle = '#7A5C43';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 左爪臂
+    ctx.save();
+    ctx.rotate(openAngle);
+    ctx.strokeStyle = '#7A5C43';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, 6);
+    ctx.quadraticCurveTo(-34, 24, -22, 46);
+    ctx.stroke();
+    ctx.restore();
+
+    // 右爪臂
+    ctx.save();
+    ctx.rotate(-openAngle);
+    ctx.strokeStyle = '#7A5C43';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(6, 6);
+    ctx.quadraticCurveTo(34, 24, 22, 46);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+}
+
+// 绘制单只萌宠（支持传入任意 CanvasRenderingContext2D，适配不同长宽比例）
+function drawPet(x, y, angle, info) {
+    drawPetOnContext(ctx, x, y, angle, info);
+}
+
+function drawPetOnContext(targetCtx, x, y, angle, info) {
+    const { w, h, species, id, bodyColor, bellyColor, earInner, cheekColor } = info;
+    const hw = w / 2;
+    const hh = h / 2;
+    // 圆球型保留大圆角，长条与方正型使用更平直的吐司圆角以匹配物理碰撞盒
+    const isRoundPet = id === 'cow_cat' || id === 'french_bulldog';
+    const cornerRadius = isRoundPet ? Math.min(w, h) * 0.42 : Math.min(w, h) * 0.26;
+
+    targetCtx.save();
+    targetCtx.translate(x, y);
+    targetCtx.rotate(angle);
+    targetCtx.scale(info.squashX || 1, info.squashY || 1);
+
+    const outlineColor = '#5C4033';
+    targetCtx.lineWidth = 3.2;
+    targetCtx.strokeStyle = outlineColor;
+    targetCtx.lineJoin = 'round';
+    targetCtx.lineCap = 'round';
+
+    // 1. 绘制摇摆的尾巴（随宽度自动贴合尾部边缘）
+    const tailWag = Math.sin(info.tailPhase || 0) * 0.35;
+    targetCtx.save();
+    targetCtx.translate(hw * 0.88, hh * 0.2);
+    targetCtx.rotate(tailWag);
+    targetCtx.fillStyle = bodyColor;
+    targetCtx.beginPath();
+    if (species === 'cat') {
+        targetCtx.moveTo(0, 0);
+        targetCtx.quadraticCurveTo(22, -16, 18, -32);
+        targetCtx.quadraticCurveTo(10, -35, 8, -22);
+        targetCtx.quadraticCurveTo(10, -10, -4, 4);
+    } else {
+        targetCtx.ellipse(10, -8, 12, 6, -0.6, 0, Math.PI * 2);
+    }
+    targetCtx.fill();
+    targetCtx.stroke();
+    targetCtx.restore();
+
+    // 2. 绘制耳朵（自适应宽窄比例，避免超长条宠物耳朵分得太开）
+    const earOffsetX = Math.min(hw * 0.56, 32);
+    if (species === 'cat') {
+        [-1, 1].forEach(dir => {
+            targetCtx.save();
+            targetCtx.translate(dir * earOffsetX, -hh * 0.82);
+            targetCtx.rotate(dir * 0.16);
+            targetCtx.fillStyle = id === 'ragdoll_cat' ? info.maskColor : bodyColor;
+            targetCtx.beginPath();
+            targetCtx.moveTo(-12, 10);
+            targetCtx.lineTo(0, -15);
+            targetCtx.lineTo(12, 10);
+            targetCtx.closePath();
+            targetCtx.fill();
+            targetCtx.stroke();
+
+            targetCtx.fillStyle = earInner;
+            targetCtx.beginPath();
+            targetCtx.moveTo(-6, 7);
+            targetCtx.lineTo(0, -8);
+            targetCtx.lineTo(6, 7);
+            targetCtx.closePath();
+            targetCtx.fill();
+            targetCtx.restore();
+        });
+    } else {
+        const earScale = id === 'corgi_dog' ? 1.25 : 1.0;
+        const isFloppyEar = id === 'dachshund_dog' || id === 'french_bulldog';
+        [-1, 1].forEach(dir => {
+            targetCtx.save();
+            targetCtx.translate(dir * earOffsetX, -hh * 0.78);
+            if (isFloppyEar && id === 'dachshund_dog') {
+                // 腊肠犬可爱垂耳
+                targetCtx.rotate(dir * 0.15);
+                targetCtx.fillStyle = '#5C2C14';
+                targetCtx.beginPath();
+                targetCtx.ellipse(dir * 4, 14, 9, 16, dir * 0.2, 0, Math.PI * 2);
+                targetCtx.fill();
+                targetCtx.stroke();
+            } else {
+                targetCtx.rotate(dir * 0.25);
+                targetCtx.scale(earScale, earScale);
+                targetCtx.fillStyle = bodyColor;
+                targetCtx.beginPath();
+                targetCtx.moveTo(-11, 10);
+                targetCtx.quadraticCurveTo(-8, -17, 0, -17);
+                targetCtx.quadraticCurveTo(8, -17, 11, 10);
+                targetCtx.closePath();
+                targetCtx.fill();
+                targetCtx.stroke();
+
+                targetCtx.fillStyle = earInner;
+                targetCtx.beginPath();
+                targetCtx.ellipse(0, -2, 4.5, 8.5, 0, 0, Math.PI * 2);
+                targetCtx.fill();
+            }
+            targetCtx.restore();
+        });
+    }
+
+    // 3. 绘制软糯圆角团子身体
+    targetCtx.fillStyle = bodyColor;
+    roundRect(targetCtx, -hw, -hh, w, h, cornerRadius);
+    targetCtx.fill();
+
+    // 4. 绘制品种专属花纹（裁剪在身体内部）
+    targetCtx.save();
+    roundRect(targetCtx, -hw, -hh, w, h, cornerRadius);
+    targetCtx.clip();
+
+    if (id === 'orange_cat') {
+        targetCtx.fillStyle = info.stripeColor;
+        roundRect(targetCtx, -4, -hh, 8, 14, 4);
+        targetCtx.fill();
+        roundRect(targetCtx, -16, -hh, 6, 10, 3);
+        targetCtx.fill();
+        roundRect(targetCtx, 10, -hh, 6, 10, 3);
+        targetCtx.fill();
+    } else if (id === 'ragdoll_cat') {
+        targetCtx.fillStyle = info.maskColor;
+        targetCtx.beginPath();
+        targetCtx.ellipse(0, -2, Math.min(hw * 0.55, 28), Math.min(hh * 0.5, 18), 0, 0, Math.PI * 2);
+        targetCtx.fill();
+    } else if (id === 'cow_cat') {
+        targetCtx.fillStyle = info.patch1;
+        targetCtx.beginPath();
+        targetCtx.arc(-hw * 0.62, -hh * 0.52, 22, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = info.patch2;
+        targetCtx.beginPath();
+        targetCtx.arc(hw * 0.65, hh * 0.35, 20, 0, Math.PI * 2);
+        targetCtx.fill();
+    } else if (species === 'dog') {
+        targetCtx.fillStyle = bellyColor;
+        targetCtx.beginPath();
+        targetCtx.ellipse(0, hh * 0.36, hw * 0.65, hh * 0.62, 0, 0, Math.PI * 2);
+        targetCtx.fill();
+    }
+    targetCtx.restore();
+
+    // 重新描边身体外轮廓
+    roundRect(targetCtx, -hw, -hh, w, h, cornerRadius);
+    targetCtx.stroke();
+
+    // 5. 绘制脸部五官与动态表情（根据长宽比自动微调垂直位置）
+    const faceOffsetY = h > w ? -hh * 0.25 : 0;
+    targetCtx.save();
+    targetCtx.translate(0, faceOffsetY);
+    drawPetFace(targetCtx, info);
+    targetCtx.restore();
+
+    // 6. 绘制底部小爪爪（长条型萌宠拥有前后4只小短腿，普通型2只）
+    targetCtx.fillStyle = bellyColor || bodyColor;
+    const pawPositions = w > 115 ? [-hw * 0.62, -hw * 0.25, hw * 0.25, hw * 0.62] : [-hw * 0.42, hw * 0.42];
+    pawPositions.forEach(px => {
+        targetCtx.beginPath();
+        targetCtx.ellipse(px, hh * 0.88, 9, 5.5, 0, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.stroke();
+    });
+
+    targetCtx.restore();
+}
+
+// 绘制萌宠表情（正常、开心眯眼、下落惊讶、快倒惊慌）
+function drawPetFace(ctx, info) {
+    const eyeX = Math.min(info.w * 0.24, 16);
+    const eyeY = -4;
+    const mood = info.mood || 'normal';
+
+    // 腮红
+    ctx.fillStyle = info.cheekColor;
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.ellipse(-eyeX - 8, eyeY + 8, 7, 4.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(eyeX + 8, eyeY + 8, 7, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // 眼睛
+    ctx.strokeStyle = '#3D281E';
+    ctx.fillStyle = info.eyeColor || '#3D281E';
+    ctx.lineWidth = 2.8;
+
+    if (mood === 'happy') {
+        // 开心弯弯月牙眼 ^ ^
+        [-1, 1].forEach(dir => {
+            ctx.beginPath();
+            ctx.arc(dir * eyeX, eyeY + 2, 6, Math.PI * 1.15, Math.PI * 1.85);
+            ctx.stroke();
+        });
+    } else if (mood === 'panic') {
+        // 惊慌大白眼 > <
+        [-1, 1].forEach(dir => {
+            ctx.beginPath();
+            ctx.moveTo(dir * eyeX - dir * 5, eyeY - 4);
+            ctx.lineTo(dir * eyeX + dir * 4, eyeY);
+            ctx.lineTo(dir * eyeX - dir * 5, eyeY + 4);
+            ctx.stroke();
+        });
+    } else if (info.isBlinking) {
+        // 眨眼横线 - -
+        [-1, 1].forEach(dir => {
+            ctx.beginPath();
+            ctx.moveTo(dir * eyeX - 5, eyeY);
+            ctx.lineTo(dir * eyeX + 5, eyeY);
+            ctx.stroke();
+        });
+    } else {
+        // 水汪汪大眼睛 + 高光点
+        [-1, 1].forEach(dir => {
+            ctx.fillStyle = '#3D281E';
+            ctx.beginPath();
+            ctx.arc(dir * eyeX, eyeY, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 白色高光
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(dir * eyeX - 1.8, eyeY - 1.8, 2, 0, Math.PI * 2);
+            ctx.fill();
+        });
+    }
+
+    // 鼻子与嘴巴
+    ctx.fillStyle = '#5C4033';
+    ctx.beginPath();
+    ctx.ellipse(0, eyeY + 5, 4, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#5C4033';
+    ctx.lineWidth = 2.4;
+    if (mood === 'falling' || mood === 'panic') {
+        // 惊讶小圆嘴 O
+        ctx.fillStyle = '#FF8A8A';
+        ctx.beginPath();
+        ctx.arc(0, eyeY + 12, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+    } else {
+        // 可爱猫猫嘴 ω
+        ctx.beginPath();
+        ctx.arc(-4.5, eyeY + 9, 4.5, 0, Math.PI * 0.85);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(4.5, eyeY + 9, 4.5, Math.PI * 0.15, Math.PI);
+        ctx.stroke();
+    }
+}
+
+// 绘制粒子特效
+function drawAndUpdateParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.08; // 轻微重力
+        p.rotation += p.vRot;
+        p.alpha -= dt * 1.4;
+
+        if (p.alpha <= 0) {
+            particles.splice(i, 1);
+            continue;
+        }
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.fillStyle = p.color;
+
+        if (p.shape === 'heart') {
+            const s = p.size * 0.55;
+            ctx.beginPath();
+            ctx.moveTo(0, s);
+            ctx.bezierCurveTo(-s * 2, -s * 0.5, -s, -s * 2, 0, -s * 0.6);
+            ctx.bezierCurveTo(s, -s * 2, s * 2, -s * 0.5, 0, s);
+            ctx.fill();
+        } else {
+            // 四角星
+            const r = p.size * 0.65;
+            ctx.beginPath();
+            for (let j = 0; j < 4; j++) {
+                const a = (j * Math.PI) / 2;
+                ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                ctx.lineTo(Math.cos(a + Math.PI / 4) * (r * 0.35), Math.sin(a + Math.PI / 4) * (r * 0.35));
+            }
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        ctx.restore();
+    }
+}
+
+// 辅助圆角矩形绘制
+function roundRect(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+}
+
+/**
+ * ============================================================================
+ * 5. 主循环与输入控制
+ * ============================================================================
+ */
+let lastTime = 0;
+
+function gameLoop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
+
+    // 1. 更新吊钩摆动逻辑
+    claw.time += dt;
+    claw.x = viewWidth / 2 + Math.sin(claw.time * claw.speed) * claw.amplitude;
+
+    if (claw.holdingPet) {
+        claw.holdingPet.tailPhase += dt * 5;
+        claw.holdingPet.blinkTimer -= dt;
+        if (claw.holdingPet.blinkTimer <= 0) {
+            claw.holdingPet.isBlinking = !claw.holdingPet.isBlinking;
+            claw.holdingPet.blinkTimer = claw.holdingPet.isBlinking ? 0.14 : 2.5;
+        }
+    }
+
+    // 2. 更新物理引擎与游戏状态
+    if (gameState === 'PLAYING' || gameState === 'GAMEOVER') {
+        if (gameState === 'PLAYING') {
+            applyControlledFallVelocity();
+        }
+        Engine.update(engine, 1000 / 60);
+        if (gameState === 'PLAYING') {
+            updateTowerState(dt);
+        }
+    }
+
+    // 3. 渲染画面
+    drawBackground(dt);
+
+    // 应用摄像机垂直滚动偏移（世界坐标系）
+    ctx.save();
+    ctx.translate(0, -cameraY);
+
+    drawBasePlatform();
+
+    // 绘制所有已堆叠的萌宠
+    for (let i = 0; i < stackedPets.length; i++) {
+        const b = stackedPets[i];
+        drawPet(b.position.x, b.position.y, b.angle, b.petInfo);
+    }
+
+    // 绘制落地粒子特效
+    drawAndUpdateParticles(dt);
+
+    ctx.restore();
+
+    // 绘制屏幕空间顶部的吊钩与待释放萌宠
+    if (gameState === 'PLAYING') {
+        if (claw.holdingPet) {
+            const petCenterY = claw.y + 38 + claw.holdingPet.h * 0.45;
+            const swingAngle = Math.cos(claw.time * claw.speed) * 0.11;
+            drawPet(
+                claw.x,
+                petCenterY,
+                swingAngle,
+                claw.holdingPet
+            );
+        }
+        drawClaw();
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+// 统一输入交互绑定（鼠标、触屏、空格键 + Soft Drop 软降控制）
+function handleActionInput(e) {
+    // 忽略点击在功能按钮上的事件
+    if (e.target.closest('button')) return;
+    if (gameState === 'PLAYING') {
+        if (claw.canDrop && claw.holdingPet) {
+            releasePet();
+        } else if (activeFallingPet && !activeFallingPet.petInfo.hasLanded) {
+            // 萌宠正在下落时，按住屏幕任意位置即可触发加速下落
+            isSoftDropping = true;
+        }
+    }
+}
+
+canvas.addEventListener('pointerdown', handleActionInput);
+window.addEventListener('pointerup', () => {
+    isSoftDropping = false;
+});
+window.addEventListener('pointercancel', () => {
+    isSoftDropping = false;
+});
+
+// 底部「按住加速下落」快捷按钮事件
+softDropBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (gameState === 'PLAYING') {
+        // 如果吊钩上还抓着萌宠，先释放再直接进入软降加速
+        if (claw.canDrop && claw.holdingPet) {
+            releasePet();
+        }
+        isSoftDropping = true;
+    }
+});
+softDropBtn.addEventListener('pointerup', (e) => {
+    e.stopPropagation();
+    isSoftDropping = false;
+});
+softDropBtn.addEventListener('pointerleave', () => {
+    isSoftDropping = false;
+});
+
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+        e.preventDefault();
+        if (gameState === 'PLAYING') {
+            releasePet();
+        } else if (gameState === 'START') {
+            startGame();
+        } else if (gameState === 'GAMEOVER') {
+            restartGame();
+        }
+    } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        if (gameState === 'PLAYING') {
+            isSoftDropping = true;
+        }
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        isSoftDropping = false;
+    }
+});
+
+// 开始与重玩按钮逻辑
+function startGame() {
+    sound.init();
+    startModal.classList.add('hidden');
+    hintBar.style.opacity = '1';
+    softDropControls.classList.remove('hidden');
+    gameState = 'PLAYING';
+    initGame();
+}
+
+function restartGame() {
+    sound.init();
+    gameOverModal.classList.add('hidden');
+    reviveModal.classList.add('hidden');
+    softDropControls.classList.remove('hidden');
+    gameState = 'PLAYING';
+    initGame();
+}
+
+startBtn.addEventListener('click', startGame);
+restartBtn.addEventListener('click', restartGame);
+
+// 复活弹窗按钮事件绑定
+document.getElementById('confirmReviveBtn').addEventListener('click', () => {
+    sound.init();
+    executeRevive();
+});
+document.getElementById('skipReviveBtn').addEventListener('click', () => {
+    finalizeGameOverSettlement();
+});
+
+// 排行榜弹窗打开与关闭事件绑定
+document.getElementById('hudRankBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    renderLeaderboardModal();
+});
+document.getElementById('startRankBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    renderLeaderboardModal();
+});
+document.getElementById('overRankBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    renderLeaderboardModal();
+});
+document.getElementById('closeRankBtn').addEventListener('click', () => {
+    leaderboardModal.classList.add('hidden');
+});
+document.getElementById('closeRankBottomBtn').addEventListener('click', () => {
+    leaderboardModal.classList.add('hidden');
+});
+
+// 静音开关逻辑
+muteBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isMuted = sound.toggleMute();
+    muteIcon.textContent = isMuted ? '🔇' : '🔊';
+});
+
+// 页面加载完成后启动渲染循环
+window.onload = function () {
+    initGame();
+    lastTime = performance.now();
+    requestAnimationFrame(gameLoop);
+};
+</script>
+</body>
+</html>
