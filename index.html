@@ -325,7 +325,7 @@
             </div>
 
             <p class="text-xs text-[#8C6D59] mb-3">
-                展示各位参赛账号的最高叠高纪录，快去冲击榜首赢取更多猫爪币吧！
+                展示当前账号的个人最高纪录，快去刷新新高度吧！
             </p>
 
             <!-- 榜单列表容器 -->
@@ -719,12 +719,12 @@ const hintBar = document.getElementById('hintBar');
 const softDropControls = document.getElementById('softDropControls');
 const softDropBtn = document.getElementById('softDropBtn');
 
-// 排行榜初始拟真高手数据与本地存储键
+// 排行榜本地存储键（仅保留当前用户账号与真实单局记录）
 const STORAGE_KEYS = {
-    BEST_SCORE: 'catDogTowerBest_v3',
-    ACCOUNT_NAME: 'catDogTowerAccountName_v3',
-    LEADERBOARD: 'catDogTowerLeaderboard_v3',
-    PAW_COINS: 'catDogTowerPawCoins_v3'
+    BEST_SCORE: 'catDogTowerBest_v4',
+    ACCOUNT_NAME: 'catDogTowerAccountName_v4',
+    LEADERBOARD: 'catDogTowerLeaderboard_v4',
+    PAW_COINS: 'catDogTowerPawCoins_v4'
 };
 
 /**
@@ -757,13 +757,24 @@ function resolveUserAccountName() {
 const playerName = resolveUserAccountName();
 accountNameDisplay.textContent = playerName;
 
+// 格式化单局对局时间戳
+function formatMatchTime(ts) {
+    if (!ts) return '刚刚';
+    const d = new Date(ts);
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${mm}-${dd} ${hh}:${min}`;
+}
+
 // 猫爪币钱包与权重配置
 const PAW_ECONOMY = {
     INITIAL_COINS: 30,          // 新账号初始赠送 30 猫爪币
     PER_LAYER_REWARD: 2,        // 每稳固 1 层奖励 2 猫爪币
     MILESTONE_STEP: 5,          // 每 5 层为一个里程碑
     MILESTONE_BONUS: 5,         // 每个里程碑额外奖励 5 猫爪币
-    NEW_RECORD_BONUS: 10,       // 刷新个人纪录或进前三额外奖励 10 猫爪币
+    NEW_RECORD_BONUS: 10,       // 刷新个人纪录额外奖励 10 猫爪币
     REVIVE_BASE_COST: 15,       // 第 1 次复活消耗 15 猫爪币
     REVIVE_STEP_COST: 15        // 每次复活递增 15 猫爪币 (15 -> 30 -> 45...)
 };
@@ -778,16 +789,6 @@ function updatePawCoinsUI() {
 }
 updatePawCoinsUI();
 
-const DEFAULT_LEADERBOARD = [
-    { id: 'npc_1', name: '通天橘座大人', avatar: '🐱', score: 28, title: '通天萌宠塔神明', isPlayer: false },
-    { id: 'npc_2', name: '腊肠建筑大师', avatar: '🌭', score: 22, title: '传奇猫狗平衡大师', isPlayer: false },
-    { id: 'npc_3', name: '柴犬不倒翁', avatar: '🐕', score: 17, title: '传奇猫狗平衡大师', isPlayer: false },
-    { id: 'npc_4', name: '布偶小仙女', avatar: '🐈', score: 13, title: '金牌毛茸茸建筑师', isPlayer: false },
-    { id: 'npc_5', name: '柯基底盘稳', avatar: '🐶', score: 9, title: '合格猫狗叠叠乐手', isPlayer: false },
-    { id: 'npc_6', name: '法斗小肉丸', avatar: '🐾', score: 6, title: '合格猫狗叠叠乐手', isPlayer: false },
-    { id: 'npc_7', name: '奶猫学徒工', avatar: '🍼', score: 3, title: '萌宠塔见习铲屎官', isPlayer: false }
-];
-
 // 获取称号辅助函数
 function getRankTitleByScore(s) {
     if (s >= 25) return { title: '通天萌宠塔神明 ✨', emoji: '👑' };
@@ -797,7 +798,12 @@ function getRankTitleByScore(s) {
     return { title: '萌宠塔见习铲屎官', emoji: '😿' };
 }
 
-// 读取并合并排行榜数据
+function getAvatarByScore(s) {
+    const avatars = ['🐱', '🐶', '🦊', '🐼', '🐾'];
+    return avatars[Math.max(0, s) % avatars.length];
+}
+
+// 读取当前账号的个人最高纪录（仅返回最多 1 条最高分记录）
 function getLeaderboardData() {
     let saved = [];
     try {
@@ -805,87 +811,81 @@ function getLeaderboardData() {
     } catch (e) {
         saved = [];
     }
-    const combined = [...DEFAULT_LEADERBOARD, ...saved];
-    combined.sort((a, b) => b.score - a.score);
-    return combined.slice(0, 15);
+    const otherAccountRecords = saved.filter(item => item && item.name !== playerName);
+    const accountRecords = saved
+        .filter(item => item && item.name === playerName)
+        .sort((a, b) => (b.score - a.score) || ((b.timestamp || 0) - (a.timestamp || 0)));
+    const savedBest = accountRecords[0] || null;
+    const canonicalScore = Math.max(bestScore || 0, savedBest ? savedBest.score : 0);
+    if (canonicalScore <= 0) return [];
+
+    const canonicalRecord = {
+        id: `best_${playerName}`,
+        name: playerName,
+        avatar: getAvatarByScore(canonicalScore),
+        score: canonicalScore,
+        title: getRankTitleByScore(canonicalScore).title,
+        timestamp: savedBest && savedBest.score === canonicalScore
+            ? (savedBest.timestamp || Date.now())
+            : Date.now(),
+        isPlayer: true
+    };
+
+    localStorage.setItem(
+        STORAGE_KEYS.LEADERBOARD,
+        JSON.stringify([...otherAccountRecords, canonicalRecord])
+    );
+    return [canonicalRecord];
 }
 
-// 记录玩家一局战绩并返回排名信息
+// 记录当前账号的一局战绩，并确保榜单与最高分仅保留/反映个人最高纪录
 function recordPlayerScore(finalScore) {
-    const { title } = getRankTitleByScore(finalScore);
-    const avatars = ['🐱', '🐶', '🦊', '🐼', '🐾'];
-    const randomAvatar = avatars[finalScore % avatars.length];
-
-    let saved = [];
-    try {
-        saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.LEADERBOARD) || '[]');
-    } catch (e) {
-        saved = [];
+    const maxScore = Math.max(finalScore, bestScore);
+    if (maxScore > bestScore) {
+        bestScore = maxScore;
+        bestScoreDisplay.textContent = bestScore;
+        localStorage.setItem(STORAGE_KEYS.BEST_SCORE, bestScore);
     }
-
-    const existingIdx = saved.findIndex(item => item.isPlayer && item.name === playerName);
-    if (existingIdx !== -1) {
-        if (finalScore > saved[existingIdx].score) {
-            saved[existingIdx].score = finalScore;
-            saved[existingIdx].title = title;
-        }
-    } else if (finalScore > 0) {
-        saved.push({
-            id: 'player_' + Date.now(),
-            name: playerName,
-            avatar: randomAvatar,
-            score: finalScore,
-            title: title,
-            isPlayer: true
-        });
-    }
-
-    localStorage.setItem(STORAGE_KEYS.LEADERBOARD, JSON.stringify(saved));
-
-    const fullBoard = getLeaderboardData();
-    const rankIndex = fullBoard.findIndex(item => item.isPlayer && item.name === playerName);
-    return rankIndex !== -1 ? rankIndex + 1 : fullBoard.length + 1;
+    return getLeaderboardData().length > 0 ? 1 : 0;
 }
 
-// 渲染排行榜弹窗列表
+// 渲染个人最高纪录排行榜弹窗
 function renderLeaderboardModal() {
     const list = getLeaderboardData();
     leaderboardList.innerHTML = '';
 
-    list.forEach((item, index) => {
-        const rank = index + 1;
-        let rankBadge = `<span class="w-7 h-7 rounded-full bg-[#EFE2D3] text-[#7A5C43] font-bold text-sm flex items-center justify-center shrink-0">${rank}</span>`;
-        if (rank === 1) rankBadge = `<span class="text-2xl w-7 text-center shrink-0">🥇</span>`;
-        else if (rank === 2) rankBadge = `<span class="text-2xl w-7 text-center shrink-0">🥈</span>`;
-        else if (rank === 3) rankBadge = `<span class="text-2xl w-7 text-center shrink-0">🥉</span>`;
-
-        const isMe = item.isPlayer && item.name === playerName;
-        const rowClass = isMe
-            ? 'bg-gradient-to-r from-[#FFF0D6] to-[#FFE3B8] border-2 border-[#FF9F43] shadow-xs'
-            : 'bg-[#FFF9F0] border border-[#EAD5BE]';
-
-        const row = document.createElement('div');
-        row.className = `${rowClass} rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2`;
-        row.innerHTML = `
-            <div class="flex items-center gap-2.5 min-w-0">
-                ${rankBadge}
-                <div class="w-9 h-9 rounded-full bg-white border-2 border-[#E6C9A8] flex items-center justify-center text-lg shrink-0">
-                    ${item.avatar}
-                </div>
-                <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                        <span class="font-bold text-sm sm:text-base text-[#5C4033] truncate">${item.name}</span>
-                        ${isMe ? '<span class="bg-[#FF7B39] text-white text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0">我</span>' : ''}
-                    </div>
-                    <div class="text-[11px] text-[#9C7A63] truncate">${item.title}</div>
-                </div>
-            </div>
-            <div class="text-right shrink-0">
-                <div class="text-base sm:text-lg font-bold text-[#FF7B39]">${item.score} 层</div>
+    if (list.length === 0) {
+        leaderboardList.innerHTML = `
+            <div class="bg-[#FFF9F0] border border-[#EAD5BE] rounded-2xl p-6 text-center text-sm text-[#8C6D59]">
+                账号 <b class="text-[#5C4033]">${playerName}</b> 还没有最高纪录，<br>快去完成一局叠叠乐创造你的个人最佳吧！
             </div>
         `;
-        leaderboardList.appendChild(row);
-    });
+        leaderboardModal.classList.remove('hidden');
+        return;
+    }
+
+    const item = list[0];
+    const row = document.createElement('div');
+    row.className = 'bg-gradient-to-r from-[#FFF0D6] to-[#FFE3B8] border-2 border-[#FF9F43] shadow-xs rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2';
+    row.innerHTML = `
+        <div class="flex items-center gap-2.5 min-w-0">
+            <span class="text-2xl w-7 text-center shrink-0">👑</span>
+            <div class="w-10 h-10 rounded-full bg-white border-2 border-[#E6C9A8] flex items-center justify-center text-xl shrink-0">
+                ${item.avatar}
+            </div>
+            <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                    <span class="font-bold text-sm sm:text-base text-[#5C4033] truncate">${item.name}</span>
+                    <span class="bg-[#FF7B39] text-white text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0">最高纪录</span>
+                </div>
+                <div class="text-[11px] text-[#9C7A63] truncate">${item.title} · ${formatMatchTime(item.timestamp)}</div>
+            </div>
+        </div>
+        <div class="text-right shrink-0">
+            <div class="text-lg sm:text-xl font-bold text-[#FF7B39]">${item.score} 层</div>
+        </div>
+    `;
+    leaderboardList.appendChild(row);
 
     leaderboardModal.classList.remove('hidden');
 }
@@ -908,23 +908,25 @@ let speedLevel = 1; // 俄罗斯方块式速度等级 (Lv.1 起步)
 let isSoftDropping = false; // 玩家是否正在按住软降加速
 let activeFallingPet = null; // 当前正在空中下落、尚未触碰塔身的萌宠刚体
 let bestScore = parseInt(localStorage.getItem(STORAGE_KEYS.BEST_SCORE) || '0', 10);
+let roundStartingBestScore = bestScore;
 bestScoreDisplay.textContent = bestScore;
 
 // 摄像机与尺寸参数
 let viewWidth = window.innerWidth;
 let viewHeight = window.innerHeight;
-let dpr = Math.min(window.devicePixelRatio || 1, 2);
+const MAX_CANVAS_PIXELS = 2600000;
+let dpr = 1;
 let cameraY = 0;       // 摄像机当前 Y 偏移（向上为负）
 let targetCameraY = 0; // 目标摄像机 Y 偏移
 let baseTopY = 0;      // 底座顶部的世界坐标 Y
 
-// 吊钩与当前/下一只待释放萌宠状态
+// 吊钩与当前/下一只待释放萌宠状态（使用连续累计 phase 避免提速时瞬移抽搐）
 let claw = {
     x: 0,
     y: 112,
     angle: 0,
-    time: 0,
-    speed: 2.0,
+    phase: 0,
+    speed: 1.55,
     amplitude: 140,
     holdingPet: null,
     nextPet: null,
@@ -948,13 +950,19 @@ function initClouds() {
 }
 
 // 调整画布尺寸并保持响应式
+function getRenderDpr(width, height) {
+    const nativeDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const budgetDpr = Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, width * height));
+    return Math.max(0.85, Math.min(nativeDpr, budgetDpr));
+}
+
 function resizeCanvas() {
     viewWidth = window.innerWidth;
     viewHeight = window.innerHeight;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = getRenderDpr(viewWidth, viewHeight);
 
-    canvas.width = viewWidth * dpr;
-    canvas.height = viewHeight * dpr;
+    canvas.width = Math.round(viewWidth * dpr);
+    canvas.height = Math.round(viewHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // 限制摆动幅度适应手机和桌面宽度
@@ -979,14 +987,16 @@ function initGame() {
 
     // 创建高精度物理引擎（降低整体重力使已落地的塔身稳定，空中萌宠由可控下落速度驱动）
     engine = Engine.create({
-        positionIterations: 10,
-        velocityIterations: 8
+        enableSleeping: true,
+        positionIterations: 8,
+        velocityIterations: 6
     });
     world = engine.world;
     world.gravity.y = 0.72;
 
     stackedPets = [];
     particles = [];
+    roundStartingBestScore = bestScore;
     score = 0;
     reviveCount = 0;
     speedLevel = 1;
@@ -1010,7 +1020,7 @@ function initGame() {
         {
             isStatic: true,
             friction: 1.0,
-            frictionStatic: 4.0,
+            frictionStatic: 5.0,
             restitution: 0.0,
             chamfer: { radius: 14 },
             label: 'base'
@@ -1109,8 +1119,8 @@ function releasePet() {
     // 创建圆角矩形物理刚体（进一步加大静摩擦与动摩擦，减少不同形状接触时的侧滑）
     const body = Bodies.rectangle(spawnX, spawnY, petData.w * 0.92, petData.h * 0.92, {
         friction: 1.0,
-        frictionStatic: 4.5,
-        frictionAir: 0.035,
+        frictionStatic: 5.5,
+        frictionAir: 0.04,
         restitution: 0.0,
         density: petData.density || 0.0023,
         chamfer: { radius: Math.min(petData.w, petData.h) * 0.16 },
@@ -1118,7 +1128,7 @@ function releasePet() {
     });
 
     // 继承轻微摆动水平惯性，初始垂直下落速度放慢，给足微调观察时间
-    const vx = Math.cos(claw.time * claw.speed) * claw.amplitude * claw.speed * 0.005;
+    const vx = Math.cos(claw.phase) * claw.amplitude * claw.speed * 0.005;
     const initialFallSpeed = getNormalFallSpeed();
     Body.setVelocity(body, { x: vx, y: initialFallSpeed });
 
@@ -1254,6 +1264,10 @@ function spawnParticles(x, y, count) {
             shape: shapes[Math.floor(Math.random() * shapes.length)],
             color: colors[Math.floor(Math.random() * colors.length)]
         });
+    }
+
+    if (particles.length > 140) {
+        particles.splice(0, particles.length - 140);
     }
 }
 
@@ -1438,9 +1452,7 @@ function finalizeGameOverSettlement() {
     reviveModal.classList.add('hidden');
     gameState = 'GAMEOVER';
 
-    const prevSessionBest = parseInt(sessionStorage.getItem('lastSessionBest') || '0', 10);
-    const isNewPersonalBest = score > 0 && score >= bestScore && score > prevSessionBest;
-    sessionStorage.setItem('lastSessionBest', bestScore);
+    const isNewPersonalBest = score > roundStartingBestScore;
 
     // 记录战绩并计算最新排名
     const rankPos = recordPlayerScore(score);
@@ -1449,14 +1461,14 @@ function finalizeGameOverSettlement() {
     const baseReward = score * PAW_ECONOMY.PER_LAYER_REWARD;
     const milestoneCount = Math.floor(score / PAW_ECONOMY.MILESTONE_STEP);
     const milestoneReward = milestoneCount * PAW_ECONOMY.MILESTONE_BONUS;
-    const bonusReward = (isNewPersonalBest || rankPos <= 3) && score > 0 ? PAW_ECONOMY.NEW_RECORD_BONUS : 0;
+    const bonusReward = isNewPersonalBest && score > 0 ? PAW_ECONOMY.NEW_RECORD_BONUS : 0;
     const totalEarned = baseReward + milestoneReward + bonusReward;
 
     // 入账猫爪币
     pawCoins += totalEarned;
     updatePawCoinsUI();
 
-    if (isNewPersonalBest || rankPos <= 3) {
+    if (isNewPersonalBest) {
         sound.playRecordFanfare();
         document.getElementById('newRecordBanner').classList.remove('hidden');
         spawnParticles(viewWidth * 0.3, cameraY + viewHeight * 0.3, 18);
@@ -1476,7 +1488,7 @@ function finalizeGameOverSettlement() {
     `;
     document.getElementById('finalScore').textContent = `${score} 层`;
     document.getElementById('finalBestScore').textContent = `${bestScore} 层`;
-    document.getElementById('finalRankPos').textContent = `第 ${rankPos} 名`;
+    document.getElementById('finalRankPos').textContent = rankPos > 0 ? `第 ${rankPos} 名` : '暂无';
 
     gameOverModal.classList.remove('hidden');
 }
@@ -1959,37 +1971,43 @@ function roundRect(ctx, x, y, width, height, radius) {
  * ============================================================================
  */
 let lastTime = 0;
+let physicsAccumulator = 0;
+const FIXED_STEP = 1000 / 60;
 
 function gameLoop(timestamp) {
-    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    if (!lastTime) lastTime = timestamp;
+    const rawDt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    const frameMs = Math.min(timestamp - lastTime, 50);
     lastTime = timestamp;
 
-    // 1. 更新吊钩摆动逻辑
-    claw.time += dt;
-    claw.x = viewWidth / 2 + Math.sin(claw.time * claw.speed) * claw.amplitude;
+    // 1. 使用连续累计相位角更新吊钩摆动，提速时绝不发生相位突变抽搐
+    claw.phase += claw.speed * rawDt;
+    claw.x = viewWidth / 2 + Math.sin(claw.phase) * claw.amplitude;
 
     if (claw.holdingPet) {
-        claw.holdingPet.tailPhase += dt * 5;
-        claw.holdingPet.blinkTimer -= dt;
+        claw.holdingPet.tailPhase += rawDt * 5;
+        claw.holdingPet.blinkTimer -= rawDt;
         if (claw.holdingPet.blinkTimer <= 0) {
             claw.holdingPet.isBlinking = !claw.holdingPet.isBlinking;
             claw.holdingPet.blinkTimer = claw.holdingPet.isBlinking ? 0.14 : 2.5;
         }
     }
 
-    // 2. 更新物理引擎与游戏状态
-    if (gameState === 'PLAYING' || gameState === 'GAMEOVER') {
-        if (gameState === 'PLAYING') {
+    // 2. 使用定步长累加器推进物理引擎与状态，保证不同刷新率下的顺畅体验
+    if (gameState === 'PLAYING') {
+        physicsAccumulator += frameMs;
+        while (physicsAccumulator >= FIXED_STEP) {
             applyControlledFallVelocity();
+            Engine.update(engine, FIXED_STEP);
+            physicsAccumulator -= FIXED_STEP;
         }
-        Engine.update(engine, 1000 / 60);
-        if (gameState === 'PLAYING') {
-            updateTowerState(dt);
-        }
+        updateTowerState(rawDt);
+    } else {
+        physicsAccumulator = 0;
     }
 
     // 3. 渲染画面
-    drawBackground(dt);
+    drawBackground(rawDt);
 
     // 应用摄像机垂直滚动偏移（世界坐标系）
     ctx.save();
@@ -2004,7 +2022,7 @@ function gameLoop(timestamp) {
     }
 
     // 绘制落地粒子特效
-    drawAndUpdateParticles(dt);
+    drawAndUpdateParticles(rawDt);
 
     ctx.restore();
 
@@ -2012,7 +2030,7 @@ function gameLoop(timestamp) {
     if (gameState === 'PLAYING') {
         if (claw.holdingPet) {
             const petCenterY = claw.y + 38 + claw.holdingPet.h * 0.45;
-            const swingAngle = Math.cos(claw.time * claw.speed) * 0.11;
+            const swingAngle = Math.cos(claw.phase) * 0.11;
             drawPet(
                 claw.x,
                 petCenterY,
@@ -2153,6 +2171,7 @@ muteBtn.addEventListener('click', (e) => {
 window.onload = function () {
     initGame();
     lastTime = performance.now();
+    physicsAccumulator = 0;
     requestAnimationFrame(gameLoop);
 };
 </script>
